@@ -40,7 +40,10 @@ public sealed class RunContext
     /// <summary>Single seat: the local potion popup's view (RunContext.IsPotionQueued without a multi-seat run).</summary>
     public bool IsPotionQueued(PotionModel potion) => potion.IsQueued;
 
-    public DecisionKind SeatScreen(int seat) => throw new NotSupportedException("SpireAdvisor encodes single-seat runs only");
+    // The local PvP AI bridge only submits actions for the local seat. Other
+    // seats have no local UI state, so represent them as idle instead of
+    // rejecting the complete observation frame.
+    public DecisionKind SeatScreen(int seat) => (DecisionKind)0;
 
-    public int SeatStatusBits(int seat) => throw new NotSupportedException("SpireAdvisor encodes single-seat runs only");
+    public int SeatStatusBits(int seat) => 0;
 }

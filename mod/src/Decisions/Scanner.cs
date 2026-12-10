@@ -73,6 +73,12 @@ public sealed class ScanResult
 /// </summary>
 public sealed class Scanner
 {
+    // Opt-in only for the second process started by duel/Run-SpireDuel-AI.cmd.
+    // Normal SpireAdvisor behaviour remains strictly single-player.
+    private static readonly bool LocalMultiplayerAi = string.Equals(
+        System.Environment.GetEnvironmentVariable("SPIRE_ADVISOR_LOCAL_MULTIPLAYER_AI"), "1", StringComparison.Ordinal);
+
+    private int _seat;
     private readonly Decision _d = new Decision();
     private readonly MapContext _map = new MapContext();
     private readonly CombatContext _combat = new CombatContext();
@@ -192,7 +198,7 @@ public sealed class Scanner
             return r;
         }
         EnsureRunContext();
-        if (run.Players.Count != 1)
+        if (run.Players.Count != 1 && !LocalMultiplayerAi)
         {
             r.State = ScanState.Multiplayer;
             return r;
@@ -210,7 +216,24 @@ public sealed class Scanner
             r.Note = "reviving";
             return r;
         }
-        Player me = run.Players[0];
+        Player? local = null;
+        ulong localNetId = rm.NetService?.NetId ?? 0UL;
+        for (int i = 0; i < run.Players.Count; i++)
+        {
+            if (run.Players[i].NetId == localNetId)
+            {
+                local = run.Players[i];
+                _seat = i;
+                break;
+            }
+        }
+        if (local == null)
+        {
+            r.State = ScanState.Multiplayer;
+            r.Note = "local player unavailable";
+            return r;
+        }
+        Player me = local;
         r.State = ScanState.Busy;
         if (rm.IsChangingRooms || (NMapScreen.Instance?.IsTraveling ?? false))
         {
@@ -233,9 +256,9 @@ public sealed class Scanner
                 EventModel? activeEvent = run.CurrentRoom is EventRoom ? rm.EventSynchronizer.GetEventForPlayer(me) : null;
                 _confirm.Key = ConfirmKeys.AbandonRun;
                 _confirm.SourceModel = activeEvent;
-                _d.Reset(DecisionKind.Confirm, null, actingSeat: 0, context: _confirm);
-                _d.Add(Verb.ChooseOption, 0, GameRef.OfConfirm(false));
-                _d.Add(Verb.ChooseOption, 0, GameRef.OfConfirm(true), flags: ActionFlags.Abandon);
+                _d.Reset(DecisionKind.Confirm, null, actingSeat: _seat, context: _confirm);
+                _d.Add(Verb.ChooseOption, _seat, GameRef.OfConfirm(false));
+                _d.Add(Verb.ChooseOption, _seat, GameRef.OfConfirm(true), flags: ActionFlags.Abandon);
                 built = true;
             }
             else
@@ -260,6 +283,15 @@ public sealed class Scanner
         }
         Decision d = _d;
         d.Episode = Context!;
+        d.ActingSeat = _seat;
+        // Existing room builders are deliberately single-seat. In local PvP
+        // mode their actions belong to the active process's network seat.
+        for (int i = 0; i < d.Actions.Count; i++)
+        {
+            LegalAction action = d.Actions[i];
+            action.Seat = _seat;
+            d.Actions[i] = action;
+        }
         if (d.Kind is DecisionKind.Map or DecisionKind.Shop or DecisionKind.Rest or DecisionKind.Event or DecisionKind.Reward or DecisionKind.Treasure)
         {
             RoomDecisions.ExtendPotions(run, me, d);
@@ -330,9 +362,9 @@ public sealed class Scanner
             }
             if (_selection == null || !ReferenceEquals(_selection.Prompt, prompt))
             {
-                _selection = new CardSelectBuilder(prompt, Context!, _frames.ClassProvider, 0);
+                _selection = new CardSelectBuilder(prompt, Context!, _frames.ClassProvider, _seat);
             }
-            _selection.Build(_d, selected, 0);
+            _selection.Build(_d, selected, _seat);
             return true;
         }
         _selection = null;
@@ -406,7 +438,7 @@ public sealed class Scanner
         CombatManager cm = CombatManager.Instance;
         if (cm.IsInProgress)
         {
-            NotReady why = CombatDecision.Enumerate(cm, rm, me, _combat, _d.Reset(DecisionKind.Combat, null, actingSeat: 0, context: _combat));
+            NotReady why = CombatDecision.Enumerate(cm, rm, me, _seat, _combat, _d.Reset(DecisionKind.Combat, null, actingSeat: _seat, context: _combat));
             if (why != NotReady.Ready)
             {
                 r.Note = why.ToString();
@@ -432,6 +464,13 @@ public sealed class Scanner
         if (ev != null && run.CurrentRoom is EventRoom)
         {
             EventModel model = rm.EventSynchronizer.GetEventForPlayer(me);
+            // These selections change the PvP roster and remain explicitly
+            // player-controlled on the AI client.
+            if (LocalMultiplayerAi && IsManualSpireDuelEvent(model))
+            {
+                r.Note = "SpireDuel team selection";
+                return false;
+            }
             if (rm.EventSynchronizer._pendingOptionTasks.Exists(t => !t.IsCompleted))
             {
                 r.Note = "event option running";
@@ -519,6 +558,12 @@ public sealed class Scanner
         }
         r.Note = "no decision";
         return false;
+    }
+
+    private static bool IsManualSpireDuelEvent(EventModel model)
+    {
+        string? name = model.GetType().FullName;
+        return name == "SpireDuel.PvpChooseTeamEvent" || name == "SpireDuel.PvpDuelEvent";
     }
 
     private bool CardRewardDecision(NCardRewardSelectionScreen screen, IOverlayScreen top, ScanResult r)

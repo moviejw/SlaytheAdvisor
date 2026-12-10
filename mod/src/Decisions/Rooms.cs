@@ -34,7 +34,7 @@ public static class CombatDecision
     private static readonly HookCache s_hooks = new HookCache();
 
     /// <summary>SpireHost.Driver.Combat/CombatHandler.cs Enumerate (single seat): Ready, or the engine-wide reason.</summary>
-    public static NotReady Enumerate(CombatManager cm, RunManager rm, Player player, CombatContext info, Decision d)
+    public static NotReady Enumerate(CombatManager cm, RunManager rm, Player player, int seatIndex, CombatContext info, Decision d)
     {
         NotReady engine = CombatReadiness.Engine(cm, rm, out CombatState? state);
         if (engine != NotReady.Ready)
@@ -64,7 +64,7 @@ public static class CombatDecision
         s_hooks.Begin(state);
         try
         {
-            CombatSeatInfo seat = info.SeatSlot(0, player);
+            CombatSeatInfo seat = info.SeatSlot(seatIndex, player);
             NotReady why = CombatReadiness.Seat(cm, rm, player, true);
             seat.State = why;
             seat.ReadyToEndTurn = why == NotReady.ReadyToEndTurn;

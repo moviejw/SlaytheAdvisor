@@ -73,6 +73,18 @@ spire-advisor/
 └── workshop/                # Steam Workshop upload guide, BBCode descriptions, cover & banner images
 ```
 
+## Local PvP Against Advisor AI / 로컬 AI PvP
+
+This fork adds a source-published `duel/SpireDuelAIBridge` module for [SpireDuel](https://steamcommunity.com/sharedfiles/filedetails/?id=3843465040) 1.2.3. It starts a second local fast-multiplayer client as an Advisor-controlled opponent. Character choice and the SpireDuel team/final-duel events remain manual; the AI client otherwise plays maps, rewards, events, shops, rests and combat automatically. The SpireDuel team and final-duel event text is patched into Korean.
+
+Build a portable DLL release without modifying the game install:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package_duel_release.ps1
+```
+
+Install `mods/SpireAdvisor` and `mods/SpireDuelAIBridge` from the resulting archive into the game `mods/` folder, subscribe to SpireDuel in Steam Workshop, then use `Run-SpireDuel-AI.cmd`. Details are in [duel/README.ko.md](duel/README.ko.md).
+
 ---
 
 ## Quickstart / 快速开始

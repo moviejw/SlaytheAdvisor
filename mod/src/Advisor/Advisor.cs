@@ -126,6 +126,12 @@ public sealed class AdvisorLoop : IDisposable
         _server = server;
         _scanner = new Scanner(frames);
         _autoPlay = new AutoPlay(cfg);
+        if (string.Equals(System.Environment.GetEnvironmentVariable("SPIRE_ADVISOR_LOCAL_MULTIPLAYER_AI"), "1", StringComparison.Ordinal))
+        {
+            _autoPlay.Enabled = true;
+            _autoPlay.AutoRestart = false;
+            Log.Info("local PvP AI mode enabled: autoplay is active for this client only");
+        }
         RefreshBackgroundGuard();
         _client = new AdvisorClient(cfg.ServerHost, cfg.ServerPort);
         _highlightKey = ParseKeyOrDefault(cfg.HighlightKey, Key.F6);

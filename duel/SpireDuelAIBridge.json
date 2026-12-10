@@ -1,0 +1,15 @@
+{
+  "id": "SpireDuelAIBridge",
+  "name": "SpireDuel AI Bridge",
+  "author": "movie + Codex",
+  "description": "Local fast-multiplayer SpireDuel PvP against SpireAdvisor AI, with Korean PvP event text.",
+  "version": "0.1.0",
+  "has_pck": false,
+  "has_dll": true,
+  "affects_gameplay": true,
+  "min_game_version": "0.114.0",
+  "dependencies": [
+    { "id": "SpireDuel", "min_version": "1.2.3" },
+    { "id": "SpireAdvisor", "min_version": "1.8.0" }
+  ]
+}
