@@ -1,8 +1,14 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace SpireDuelAIBridge;
 
@@ -74,18 +80,146 @@ public static class Entry
 
     public static void Init()
     {
-        PatchLocalization();
+        Harmony harmony = new("movie.spireduel.ai.bridge");
+        PatchLocalization(harmony);
+        PatchSpireDuel115TeamSelection(harmony);
+        PatchSpireDuel115TeamChoices(harmony);
         if (string.Equals(Environment.GetEnvironmentVariable("SPIRE_DUEL_AI_CLIENT"), "1", StringComparison.Ordinal))
         {
             Environment.SetEnvironmentVariable("SPIRE_ADVISOR_LOCAL_MULTIPLAYER_AI", "1");
         }
     }
 
-    private static void PatchLocalization()
+    private static void PatchLocalization(Harmony harmony)
     {
-        Harmony harmony = new("movie.spireduel.ai.bridge");
         PatchLocalization(harmony, "SpireDuel.PvpChooseTeamEvent", nameof(TeamLocalizationPostfix));
         PatchLocalization(harmony, "SpireDuel.PvpDuelEvent", nameof(DuelLocalizationPostfix));
+    }
+
+    // SpireDuel 1.2.3 registered AllowSelection as a prefix for
+    // EventSynchronizer.ChooseLocalOption. It was compiled against v0.114's
+    // EventSynchronizer.Events : IReadOnlyList<EventModel>; v0.115 returns
+    // IEnumerable<EventModel>, so the old prefix cannot even be JIT-compiled.
+    // Remove that prefix before it runs and replace it at the actual hook site.
+    private static void PatchSpireDuel115TeamSelection(Harmony harmony)
+    {
+        Type? type = AccessTools.TypeByName("SpireDuel.PvpInitialTeamSelection");
+        MethodInfo? obsoletePrefix = type == null
+            ? null
+            : AccessTools.Method(type, "AllowSelection", new[] { typeof(EventSynchronizer), typeof(int) });
+        MethodInfo? hook = AccessTools.Method(typeof(EventSynchronizer), nameof(EventSynchronizer.ChooseLocalOption));
+        MethodInfo? replacement = AccessTools.Method(typeof(Entry), nameof(ChooseLocalOption115Prefix));
+        if (obsoletePrefix != null && hook != null && replacement != null)
+        {
+            harmony.Unpatch(hook, obsoletePrefix);
+            harmony.Patch(hook, prefix: new HarmonyMethod(replacement));
+        }
+    }
+
+    private static bool ChooseLocalOption115Prefix(EventSynchronizer __instance, int index)
+    {
+        EventModel? localEvent = __instance.GetLocalEvent();
+        if (localEvent?.GetType().FullName != "SpireDuel.PvpChooseTeamEvent" || localEvent.IsFinished)
+        {
+            return true;
+        }
+
+        EventModel teamEvent = localEvent!;
+        Type selectionType = AccessTools.TypeByName("SpireDuel.PvpInitialTeamSelection")!;
+        bool resolving = (bool?)AccessTools.Field(selectionType, "_resolving")?.GetValue(null) ?? false;
+        IDictionary? choices = AccessTools.Field(selectionType, "Choices")?.GetValue(null) as IDictionary;
+        var owner = teamEvent.Owner;
+        if (resolving || choices == null || owner == null || choices.Contains(owner.NetId))
+        {
+            return false;
+        }
+
+        return index >= 0
+            && index < teamEvent.CurrentOptions.Count
+            && !teamEvent.CurrentOptions[index].IsLocked;
+    }
+
+    // The three option callbacks immediately call the old ChooseAsync method,
+    // which has the same v0.114-only Events getter. Replace them with an
+    // equivalent v0.115 flow: collect both choices, assign every player, then
+    // finish the corresponding event on every client.
+    private static void PatchSpireDuel115TeamChoices(Harmony harmony)
+    {
+        Type? eventType = AccessTools.TypeByName("SpireDuel.PvpChooseTeamEvent");
+        MethodInfo? prefix = AccessTools.Method(typeof(Entry), nameof(ChooseTeam115Prefix));
+        if (eventType == null || prefix == null) return;
+
+        foreach (string name in new[] { "ChooseBlue", "ChooseRed", "ChooseSpectator" })
+        {
+            MethodInfo? original = AccessTools.Method(eventType, name);
+            if (original != null) harmony.Patch(original, prefix: new HarmonyMethod(prefix));
+        }
+    }
+
+    private static bool ChooseTeam115Prefix(object __instance, MethodBase __originalMethod, ref Task __result)
+    {
+        string side = __originalMethod.Name switch
+        {
+            "ChooseBlue" => "Left",
+            "ChooseRed" => "Right",
+            _ => "Spectator"
+        };
+        __result = ChooseTeam115Async((EventModel)__instance, side);
+        return false;
+    }
+
+    private static async Task ChooseTeam115Async(EventModel selectedEvent, string sideName)
+    {
+        Type? selectionType = AccessTools.TypeByName("SpireDuel.PvpInitialTeamSelection");
+        Type? teamSideType = AccessTools.TypeByName("SpireDuel.TeamSide");
+        Type? assignmentType = AccessTools.TypeByName("SpireDuel.PvpTeamAssignment");
+        if (selectionType == null || teamSideType == null || assignmentType == null || selectedEvent.Owner == null) return;
+
+        IDictionary? choices = AccessTools.Field(selectionType, "Choices")?.GetValue(null) as IDictionary;
+        FieldInfo? resolvingField = AccessTools.Field(selectionType, "_resolving");
+        MethodInfo? assign = AccessTools.Method(assignmentType, "AssignAsync");
+        MethodInfo? finish = AccessTools.Method(selectedEvent.GetType(), "FinishSelection");
+        MethodInfo? waiting = AccessTools.Method(selectedEvent.GetType(), "RenderWaiting");
+        MethodInfo? retry = AccessTools.Method(selectedEvent.GetType(), "RenderRetry");
+        if (choices == null || assign == null || finish == null || resolvingField == null) return;
+
+        object side = Enum.Parse(teamSideType, sideName, ignoreCase: true);
+        choices[selectedEvent.Owner.NetId] = side;
+
+        EventModel[] teamEvents = RunManager.Instance.EventSynchronizer.Events
+            .Where(e => e.GetType().FullName == "SpireDuel.PvpChooseTeamEvent")
+            .ToArray();
+        if (choices.Count < teamEvents.Length)
+        {
+            waiting?.Invoke(selectedEvent, null);
+            return;
+        }
+
+        bool hasLeft = choices.Values.Cast<object>().Any(v => string.Equals(v.ToString(), "Left", StringComparison.OrdinalIgnoreCase));
+        bool hasRight = choices.Values.Cast<object>().Any(v => string.Equals(v.ToString(), "Right", StringComparison.OrdinalIgnoreCase));
+        if (!hasLeft || !hasRight)
+        {
+            choices.Clear();
+            foreach (EventModel teamEvent in teamEvents) retry?.Invoke(teamEvent, null);
+            return;
+        }
+
+        resolvingField.SetValue(null, true);
+        try
+        {
+            foreach (EventModel teamEvent in teamEvents)
+            {
+                if (teamEvent.Owner == null || !choices.Contains(teamEvent.Owner.NetId)) continue;
+                object chosenSide = choices[teamEvent.Owner.NetId]!;
+                Task assignment = (Task)assign.Invoke(null, new[] { teamEvent.Owner, chosenSide })!;
+                await assignment;
+                finish.Invoke(teamEvent, new[] { chosenSide });
+            }
+        }
+        finally
+        {
+            resolvingField.SetValue(null, false);
+        }
     }
 
     private static void PatchLocalization(Harmony harmony, string typeName, string postfixName)
