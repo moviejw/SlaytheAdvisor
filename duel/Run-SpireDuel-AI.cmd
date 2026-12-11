@@ -1,6 +1,14 @@
 @echo off
 setlocal
-set "GAME_DIR=C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2"
+rem This file lives in <game>\mods\SpireDuelAIBridge\. Resolve the game root
+rem from its own location so Steam library/install paths do not matter.
+for %%I in ("%~dp0..\..") do set "GAME_DIR=%%~fI"
+if not exist "%GAME_DIR%\SlayTheSpire2.exe" (
+    echo Could not find SlayTheSpire2.exe beside this mod installation.
+    echo Expected: ^<game^>\mods\SpireDuelAIBridge\Run-SpireDuel-AI.cmd
+    pause
+    exit /b 1
+)
 cd /d "%GAME_DIR%" || exit /b 1
 echo 2868840> steam_appid.txt
 start "SpireDuel Host" "SlayTheSpire2.exe" -fastmp host_standard
