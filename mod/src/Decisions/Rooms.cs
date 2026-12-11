@@ -32,6 +32,8 @@ namespace SpireAdvisor.Decisions;
 public static class CombatDecision
 {
     private static readonly HookCache s_hooks = new HookCache();
+    private static readonly bool LocalMultiplayerPvpAi = string.Equals(
+        Environment.GetEnvironmentVariable("SPIRE_ADVISOR_LOCAL_MULTIPLAYER_AI"), "1", StringComparison.Ordinal);
 
     /// <summary>SpireHost.Driver.Combat/CombatHandler.cs Enumerate (single seat): Ready, or the engine-wide reason.</summary>
     public static NotReady Enumerate(CombatManager cm, RunManager rm, Player player, int seatIndex, CombatContext info, Decision d)
@@ -104,10 +106,11 @@ public static class CombatDecision
             switch (card.TargetType)
             {
                 case TargetType.AnyEnemy:
-                    for (int c = allyCount; c < creatures.Count; c++)
+                    for (int c = 0; c < creatures.Count; c++)
                     {
                         Creature target = creatures[c];
-                        if (card.IsValidTarget(target) && IsHittable(info, c))
+                        if (IsEnemyForSeat(target, self, c, allyCount)
+                            && card.IsValidTarget(target) && IsHittable(info, c))
                         {
                             d.Add(Verb.PlayCard, s, source, GameRef.OfCreature(target, c));
                         }
@@ -165,10 +168,11 @@ public static class CombatDecision
         switch (potion.TargetType)
         {
             case TargetType.AnyEnemy:
-                for (int c = allyCount; c < creatures.Count; c++)
+                for (int c = 0; c < creatures.Count; c++)
                 {
                     Creature target = creatures[c];
-                    if (potion.IsValidTarget(target) && IsHittable(info, c))
+                    if (IsEnemyForSeat(target, self, c, allyCount)
+                        && potion.IsValidTarget(target) && IsHittable(info, c))
                     {
                         d.Add(Verb.UsePotion, s, slot, GameRef.OfCreature(target, c));
                     }
@@ -218,6 +222,15 @@ public static class CombatDecision
             info.Hittable[index] = v;
         }
         return v == 1;
+    }
+
+    // CombatState's ally/enemy lists are host-oriented in SpireDuel. For the
+    // local AI client, its human opponent can therefore appear before
+    // AllyCount and would otherwise never become a legal AnyEnemy target.
+    private static bool IsEnemyForSeat(Creature candidate, Creature self, int index, int allyCount)
+    {
+        return index >= allyCount
+            || (LocalMultiplayerPvpAi && candidate.IsPlayer && !ReferenceEquals(candidate, self));
     }
 
     private static int IndexOf(List<Creature> creatures, Creature creature)
