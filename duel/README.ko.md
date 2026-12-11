@@ -18,4 +18,4 @@ powershell -ExecutionPolicy Bypass -File scripts\build_duel_bridge.ps1
 
 생성된 `dist\SpireAdvisor`와 `dist\SpireDuelAIBridge`를 게임의 `mods\` 아래에 각각 설치한 뒤 `dist\SpireDuelAIBridge\Run-SpireDuel-AI.cmd`를 실행합니다. SpireDuel은 Steam Workshop에서 구독·활성화해야 합니다.
 
-게임 버전은 STS2 `0.114.0`, SpireDuel `1.2.3`을 대상으로 합니다.
+게임 버전은 STS2 `0.115.0`, SpireDuel `1.2.3`을 대상으로 합니다. 이 배포본은 SpireAdvisor `1.9.0`을 포함합니다.
