@@ -48,7 +48,7 @@ public static class Entry
         ["pages.INITIAL.options.ENTER_ARENA.title"] = "결투장 입장",
         ["pages.INITIAL.options.ENTER_ARENA.description"] = "모두 결투장에 입장합니다. 파랑 팀이 선공, 빨강 팀이 후공이며 한쪽이 전멸하면 끝납니다.",
         ["pages.INITIAL.options.LEAVE.title"] = "떠나기",
-        ["pages.INITIAL.options.LEAVE.description"] = "결투를 건너뛰고 건축가에게 가서 이번 여정을 마칩니다.",
+        ["pages.INITIAL.options.LEAVE.description"] = "결투를 건너뛰고 아키텍트에게 가서 이번 여정을 마칩니다.",
         ["pages.REMATCH_TEAMS.description"] = "다음 결투의 팀을 선택하세요. 모두 선택하고 확인해야 재대결을 시작할 수 있습니다.",
         ["pages.REMATCH_TEAMS.options.CHOOSE_REMATCH_BLUE.title"] = "파랑 팀 참가 (선공)",
         ["pages.REMATCH_TEAMS.options.CHOOSE_REMATCH_BLUE.description"] = "파랑 팀 휘장으로 변경합니다.",
